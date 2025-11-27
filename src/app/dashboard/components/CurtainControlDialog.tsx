@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { FiX, FiPlus, FiTrash2, FiClock } from 'react-icons/fi';
+import { FiX, FiPlus, FiTrash2, FiClock, FiSun, FiCloud, FiDroplet } from 'react-icons/fi';
 
 interface Curtain {
   _id: string;
@@ -37,6 +37,28 @@ export default function CurtainControlDialog({ curtain, onClose, onUpdate }: Cur
   const [scheduleTime, setScheduleTime] = useState('08:00');
   const [schedulePosition, setSchedulePosition] = useState(100);
   const [selectedDays, setSelectedDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
+  
+  // Auto control state
+  const [showAutoControl, setShowAutoControl] = useState(false);
+  const [weatherData, setWeatherData] = useState<any>(null);
+  const [autoControlLoading, setAutoControlLoading] = useState(false);
+  const [customLocation, setCustomLocation] = useState('');
+  const [autoPreferences, setAutoPreferences] = useState({
+    openAtSunrise: true,
+    closeAtSunset: true,
+    sunriseOffset: 30,
+    sunsetOffset: -30,
+    morningPosition: 100,
+    eveningPosition: 0,
+    closeOnRain: true,
+    rainPosition: 0,
+    closeOnHighTemp: true,
+    highTempThreshold: 32,
+    highTempPosition: 50,
+    closeOnHighUV: true,
+    highUVThreshold: 7,
+    highUVPosition: 60,
+  });
 
   useEffect(() => {
     fetchSchedules();
@@ -164,6 +186,51 @@ export default function CurtainControlDialog({ curtain, onClose, onUpdate }: Cur
     );
   };
 
+  const fetchWeatherData = async (location?: string) => {
+    try {
+      const locationParam = location || customLocation || 'auto';
+      const response = await fetch(`/api/auto-control?location=${encodeURIComponent(locationParam)}`);
+      if (response.ok) {
+        const data = await response.json();
+        setWeatherData(data);
+      }
+    } catch (error) {
+      console.error('Failed to fetch weather data:', error);
+    }
+  };
+
+  const handleEnableAutoControl = async () => {
+    setAutoControlLoading(true);
+    try {
+      const response = await fetch('/api/auto-control', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          curtainId: curtain._id,
+          preferences: autoPreferences,
+          location: customLocation || 'auto'
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        alert(`Auto control activated! Created ${data.created} weather-based schedules.`);
+        fetchSchedules(); // Refresh schedules
+        setShowAutoControl(false);
+      } else {
+        const data = await response.json();
+        alert(data.error || 'Failed to enable auto control');
+      }
+    } catch (error) {
+      console.error('Failed to enable auto control:', error);
+      alert('Failed to enable auto control');
+    } finally {
+      setAutoControlLoading(false);
+    }
+  };
+
   const getPositionColor = (pos: number) => {
     if (pos === 0) return 'text-gray-600';
     if (pos < 50) return 'text-orange-600';
@@ -247,13 +314,27 @@ export default function CurtainControlDialog({ curtain, onClose, onUpdate }: Cur
         <div className="p-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-lg font-semibold text-gray-900">Schedules</h3>
-            <button
-              onClick={() => setShowAddSchedule(!showAddSchedule)}
-              className="flex items-center gap-2 px-3 py-2 text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
-            >
-              <FiPlus />
-              <span>Add Schedule</span>
-            </button>
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  setShowAutoControl(!showAutoControl);
+                  if (!showAutoControl && !weatherData) {
+                    fetchWeatherData();
+                  }
+                }}
+                className="flex items-center gap-2 px-3 py-2 text-green-600 hover:bg-green-50 rounded-md transition-colors"
+              >
+                <FiSun />
+                <span>Auto Control</span>
+              </button>
+              <button
+                onClick={() => setShowAddSchedule(!showAddSchedule)}
+                className="flex items-center gap-2 px-3 py-2 text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+              >
+                <FiPlus />
+                <span>Add Schedule</span>
+              </button>
+            </div>
           </div>
 
           {showAddSchedule && (
@@ -332,6 +413,186 @@ export default function CurtainControlDialog({ curtain, onClose, onUpdate }: Cur
                   className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
                 >
                   Add Schedule
+                </button>
+              </div>
+            </div>
+          )}
+
+          {showAutoControl && (
+            <div className="bg-gradient-to-r from-green-50 to-blue-50 rounded-lg p-6 mb-4 space-y-6">
+              <div className="text-center">
+                <div className="flex items-center justify-center gap-2 mb-2">
+                  <FiSun className="text-yellow-500" size={24} />
+                  <h4 className="text-xl font-semibold text-gray-900">Auto Control Mode</h4>
+                  <FiCloud className="text-blue-500" size={24} />
+                </div>
+                <p className="text-sm text-gray-600">
+                  Automatically adjust curtains based on weather conditions
+                </p>
+              </div>
+
+              <div className="bg-white rounded-lg p-4">
+                <h5 className="font-medium text-gray-900 mb-3">📍 Location</h5>
+                <div className="flex gap-2 max-md:flex-col">
+                  <input
+                    type="text"
+                    value={customLocation}
+                    onChange={(e) => setCustomLocation(e.target.value)}
+                    className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 bg-white"
+                    placeholder="Auto-detect, City name, or coordinates"
+                  />
+                  <button
+                    onClick={() => fetchWeatherData()}
+                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
+                  >
+                    Update Weather
+                  </button>
+                </div>
+                <p className="text-xs text-gray-500 mt-1">
+                  Examples: "New York", "London,UK", "28.6139,77.2090", or leave empty for auto-detection
+                </p>
+              </div>
+
+              {weatherData && (
+                <div className="bg-white rounded-lg p-4">
+                  <h5 className="font-medium text-gray-900 mb-3">Current Weather</h5>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+                    <div className="text-center">
+                      <FiSun className="mx-auto text-yellow-500 mb-1" />
+                      <p className="text-gray-600">Temperature</p>
+                      <p className="font-semibold text-gray-500">{weatherData.weather.temperature}°C</p>
+                    </div>
+                    <div className="text-center">
+                      <FiDroplet className="mx-auto text-blue-500 mb-1" />
+                      <p className="text-gray-600">Humidity</p>
+                      <p className="font-semibold text-gray-500">{weatherData.weather.humidity}%</p>
+                    </div>
+                    <div className="text-center">
+                      <FiSun className="mx-auto text-orange-500 mb-1" />
+                      <p className="text-gray-600">Sunrise</p>
+                      <p className="font-semibold text-gray-500">{weatherData.weather.sunrise}</p>
+                    </div>
+                    <div className="text-center">
+                      <FiCloud className="mx-auto text-purple-500 mb-1" />
+                      <p className="text-gray-600">Sunset</p>
+                      <p className="font-semibold text-gray-500">{weatherData.weather.sunset}</p>
+                    </div>
+                  </div>
+                  <div className="mt-3 text-center">
+                    <p className="text-sm text-gray-600">
+                      Condition: <span className="font-medium capitalize">{weatherData.weather.condition}</span>
+                      {weatherData.weather.precipitation > 0 && (
+                        <span className="ml-2 text-blue-600">
+                          • Rain: {weatherData.weather.precipitation.toFixed(1)}mm
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-3">
+                  <h5 className="font-medium text-gray-900">Sunrise/Sunset Control</h5>
+                  <label className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      checked={autoPreferences.openAtSunrise}
+                      onChange={(e) => setAutoPreferences(prev => ({
+                        ...prev,
+                        openAtSunrise: e.target.checked
+                      }))}
+                      className="rounded border-gray-300"
+                    />
+                    <span className="text-sm text-gray-700">Open at sunrise</span>
+                  </label>
+                  <label className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      checked={autoPreferences.closeAtSunset}
+                      onChange={(e) => setAutoPreferences(prev => ({
+                        ...prev,
+                        closeAtSunset: e.target.checked
+                      }))}
+                      className="rounded border-gray-300"
+                    />
+                    <span className="text-sm text-gray-700">Close at sunset</span>
+                  </label>
+                </div>
+
+                <div className="space-y-3">
+                  <h5 className="font-medium text-gray-900">Weather Protection</h5>
+                  <label className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      checked={autoPreferences.closeOnRain}
+                      onChange={(e) => setAutoPreferences(prev => ({
+                        ...prev,
+                        closeOnRain: e.target.checked
+                      }))}
+                      className="rounded border-gray-300"
+                    />
+                    <span className="text-sm text-gray-700">Close on rain</span>
+                  </label>
+                  <label className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      checked={autoPreferences.closeOnHighTemp}
+                      onChange={(e) => setAutoPreferences(prev => ({
+                        ...prev,
+                        closeOnHighTemp: e.target.checked
+                      }))}
+                      className="rounded border-gray-300"
+                    />
+                    <span className="text-sm text-gray-700">Close on high temperature ({'>'}
+{autoPreferences.highTempThreshold}°C)</span>
+                  </label>
+                  <label className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      checked={autoPreferences.closeOnHighUV}
+                      onChange={(e) => setAutoPreferences(prev => ({
+                        ...prev,
+                        closeOnHighUV: e.target.checked
+                      }))}
+                      className="rounded border-gray-300"
+                    />
+                    <span className="text-sm text-gray-700">Close on high UV ({'>'}
+{autoPreferences.highUVThreshold})</span>
+                  </label>
+                </div>
+              </div>
+
+              {weatherData && weatherData.suggestedSchedules && (
+                <div className="bg-white rounded-lg p-4">
+                  <h5 className="font-medium text-gray-900 mb-3">Suggested Schedules for Today</h5>
+                  <div className="space-y-2">
+                    {weatherData.suggestedSchedules.map((schedule: any, index: number) => (
+                      <div key={index} className="flex items-center justify-between py-2 px-3 bg-gray-50 rounded-md">
+                        <div className="flex-1">
+                          <p className="text-sm font-medium text-gray-900">{schedule.time}</p>
+                          <p className="text-xs text-gray-600">{schedule.reason}</p>
+                        </div>
+                        <div className="text-sm text-gray-700">→ {schedule.position}%</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex gap-3">
+                <button
+                  onClick={() => setShowAutoControl(false)}
+                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-md hover:bg-gray-50 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleEnableAutoControl}
+                  disabled={autoControlLoading}
+                  className="flex-1 px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50 transition-colors"
+                >
+                  {autoControlLoading ? 'Activating...' : 'Activate Auto Control'}
                 </button>
               </div>
             </div>
